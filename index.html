@@ -548,20 +548,24 @@ fetch('img/signature.svg').then(r=>r.text()).then(t=>{
   const fs=`#extension GL_OES_standard_derivatives : enable
 precision mediump float;uniform vec2 R;uniform float T;uniform vec2 M;
   float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-  float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
-  float fbm(vec2 p){float v=0.,a=.5;mat2 m=mat2(1.6,1.2,-1.2,1.6);for(int i=0;i<5;i++){v+=a*n(p);p=m*p;a*=.5;}return v;}
-  void main(){vec2 uv=gl_FragCoord.xy/R.y,mu=M/R.y;float t=T*.02;
-    vec2 q=vec2(fbm(uv*1.3+t),fbm(uv*1.3+vec2(5.2,1.3)-t));
-    float e=fbm(uv*1.1+1.2*q);
-    vec2 d=uv-mu;e+=exp(-dot(d,d)*30.)*.22;
-    float N=22.,z=e*N,w=fwidth(z);
-    float f=abs(fract(z)-.5),ln=1.-smoothstep(0.,w*1.2,.5-f>w*0.?.5-f:0.);
-    ln=1.-smoothstep(w*.5,w*1.5,.5-f);
-    float major=step(.5,fract(floor(z+.5)/5.+.01))<.5&&mod(floor(z+.5),5.)<.5?1.:0.;
-    vec3 c=vec3(.949,.929,.894);
-    c=mix(c,vec3(.086,.07,.059),ln*(1.-major)*.13);
-    c=mix(c,vec3(1.,.353,.122),ln*major*.45);
-    c+=(h(gl_FragCoord.xy)-.5)*.02;
+  float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+  float fbm(vec2 p){float v=0.,a=.5;mat2 m=mat2(1.6,1.2,-1.2,1.6);for(int i=0;i<3;i++){v+=a*n(p);p=m*p;a*=.45;}return v;}
+  // ridged terrain: sharp crests and soft valleys, like real mountains rather than blobs
+  float ridge(vec2 p){float v=0.,a=.55;mat2 m=mat2(1.7,1.1,-1.1,1.7);for(int i=0;i<5;i++){float k=1.-abs(n(p)*2.-1.);v+=a*k*k;p=m*p+3.1;a*=.48;}return v;}
+  void main(){vec2 px=gl_FragCoord.xy,uv=px/R.y,mu=M/R.y;
+    vec2 p=vec2(uv.x*.55,uv.y*1.05)+vec2(2.3,1.7);
+    p+=.45*vec2(fbm(p*.9+4.),fbm(p*.9+9.));
+    float e=fbm(p*.95)*1.1+n(p*2.3)*.06;
+    vec2 d=(uv-mu)*vec2(1.,1.15);float hill=exp(-dot(d,d)*22.);e+=hill*.16;
+    float N=24.,z=e*N,w=fwidth(z),f=abs(fract(z-.5)-.5)/w;
+    float minor=1.-smoothstep(.3,1.,f);
+    float idx=mod(floor(z+.5),5.)<.5?1.:0.;float major=1.-smoothstep(.55,1.35,f);
+    // fade the map out behind the intro copy (top left) and soften it toward the bottom where the name sits
+    vec2 s=px/R;float calm=smoothstep(.0,.45,distance(s,vec2(.17,.62)))*.85+.15;calm*=mix(.55,1.,smoothstep(.0,.35,s.y));
+    float a=(idx>.5?major*.22:minor*.11)*calm;
+    vec3 ink=mix(vec3(.16,.13,.11),vec3(1.,.36,.13),hill*.8);
+    vec3 c=mix(vec3(.949,.929,.894),ink,a);
+    c+=(h(px)-.5)*.018;
     gl_FragColor=vec4(c,1.);}`;
   const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);return o};
   const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,vs));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(pr);
@@ -569,12 +573,17 @@ precision mediump float;uniform vec2 R;uniform float T;uniform vec2 M;
   gl.useProgram(pr);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
   const uR=gl.getUniformLocation(pr,'R'),uT=gl.getUniformLocation(pr,'T'),uM=gl.getUniformLocation(pr,'M');
-  const S=Math.min(1.5,devicePixelRatio||1);let W,H,mx=-9999,my=-9999,tmx=-9999,tmy=-9999,vis=false,gen=0,last=0;
+  const S=Math.min(2,devicePixelRatio||1);let W,H,mx=-9999,my=-9999,tmx=-9999,tmy=-9999,vis=false,gen=0,last=0;
   function size(){W=Math.round(cv.clientWidth*S);H=Math.round(cv.clientHeight*S);cv.width=W;cv.height=H;gl.viewport(0,0,W,H);draw(performance.now(),1)}
   addEventListener('mousemove',e=>{const b=cv.getBoundingClientRect();tmx=(e.clientX-b.left)*S;tmy=(b.bottom-e.clientY)*S});
-  function draw(t,f){if(!f&&t-last<33)return;last=t;mx+=(tmx-mx)*.06;my+=(tmy-my)*.06;
-    gl.uniform2f(uR,W,H);gl.uniform1f(uT,reduce?0:t/1000);gl.uniform2f(uM,mx,my);gl.drawArrays(gl.TRIANGLES,0,3)}
-  function go(){const id=++gen;if(!vis||document.hidden||reduce)return;const tick=t=>{if(id!==gen)return;draw(t);requestAnimationFrame(tick)};requestAnimationFrame(tick)}
+  // drawn only when something changes: on resize, and while the cursor hill eases toward the pointer
+  let busy=false;
+  function draw(t,f){mx+=(tmx-mx)*.14;my+=(tmy-my)*.14;
+    gl.uniform2f(uR,W,H);gl.uniform1f(uT,0);gl.uniform2f(uM,mx,my);gl.drawArrays(gl.TRIANGLES,0,3);
+    return Math.abs(tmx-mx)+Math.abs(tmy-my)>.5}
+  function go(){if(busy||!vis||document.hidden||reduce)return;busy=true;
+    const tick=t=>{if(!vis||document.hidden){busy=false;return}if(draw(t))requestAnimationFrame(tick);else busy=false};requestAnimationFrame(tick)}
+  addEventListener('mousemove',go);
   new IntersectionObserver(([e])=>{vis=e.isIntersecting;go()}).observe(cv);document.addEventListener('visibilitychange',go);
   size();let rw=innerWidth;addEventListener('resize',()=>{if(Math.abs(innerWidth-rw)<2&&Math.abs(cv.clientHeight*S-H)<60)return;rw=innerWidth;size()});
 })();
@@ -616,7 +625,7 @@ precision mediump float;uniform vec2 R;uniform float T;uniform vec2 M;
 // painted name: oil brush strokes inside the letters. A spring dusk sky, a branch arcing through both
 // lines, blossoms dabbed along it, then petals (painted with the same brush) falling inside the letters.
 (()=>{
-  const h1=document.querySelector('.hero .name'),cv=document.createElement('canvas');cv.setAttribute('aria-hidden','true');h1.prepend(cv);
+  const h1=document.querySelector('.hero .name'),cv=document.createElement('canvas'),fc=document.createElement('canvas');cv.setAttribute('aria-hidden','true');fc.setAttribute('aria-hidden','true');h1.prepend(cv,fc);const fx=fc.getContext('2d');
   const DPR=Math.min(2,devicePixelRatio||1),x=cv.getContext('2d');
   let W,H,fs,TW,G=[],MW,MH,MD,mask,paint,pctx,bc,base,raf=0,vis=true,P=[],SPR=[],done=false;
   const rng=s=>()=>{s=(s*16807)%2147483647;return(s-1)/2147483646};
@@ -673,7 +682,7 @@ precision mediump float;uniform vec2 R;uniform float T;uniform vec2 M;
   }
   function setup(){
     const hr=h1.getBoundingClientRect(),cs=getComputedStyle(h1);fs=parseFloat(cs.fontSize);W=Math.ceil(hr.width);H=Math.ceil(hr.height);
-    cv.width=W*DPR;cv.height=H*DPR;cv.style.width=W+'px';cv.style.height=H+'px';x.setTransform(DPR,0,0,DPR,0,0);
+    cv.width=W*DPR;cv.height=H*DPR;cv.style.width=W+'px';cv.style.height=H+'px';x.setTransform(DPR,0,0,DPR,0,0);fc.width=W;fc.height=H;fc.style.width=W+'px';fc.style.height=H+'px';
     // mask: the real letters, placed where the browser laid out each line
     // same font the browser used for the h1 (Px Grotesk 700), read from the computed style so the two always match
     let m;[mask,m]=mk();m.font=`${cs.fontStyle} ${cs.fontWeight} ${fs}px ${cs.fontFamily}`;m.letterSpacing=cs.letterSpacing;m.fillStyle='#000';
@@ -693,11 +702,13 @@ precision mediump float;uniform vec2 R;uniform float T;uniform vec2 M;
   function spawn(any){return{x:Math.random()*W*1.1,y:any?Math.random()*H:-20-Math.random()*H*.5,vy:.25+Math.random()*.45,sw:Math.random()*6,sp:.006+Math.random()*.01,
     rot:Math.random()*6,vr:(Math.random()-.5)*.03,flip:Math.random()*6,s:Math.random()<.06?9:Math.floor(Math.random()*9)}}
   function compose(){base.clearRect(0,0,W,H);base.drawImage(paint,0,0,W,H);base.globalCompositeOperation='destination-in';base.drawImage(mask,0,0,W,H);base.globalCompositeOperation='source-over'}
-  function draw(petals){x.clearRect(0,0,W,H);x.drawImage(bc,0,0,W,H);if(!petals)return;
-    P.forEach(p=>{const s=SPR[p.s];x.save();x.translate(p.x,p.y);x.rotate(p.rot);x.scale(1,.4+.6*Math.abs(Math.cos(p.flip)));x.drawImage(s,-s.w/2,-s.w/2,s.w,s.w);x.restore()});
-    x.globalCompositeOperation='destination-in';x.drawImage(mask,0,0,W,H);x.globalCompositeOperation='source-over'}
+  // the painting sits on its own canvas, redrawn only when it changes; the petals go on a light 1x canvas above it
+  function draw(petals){if(!petals){x.clearRect(0,0,W,H);x.drawImage(bc,0,0,W,H);return}
+    fx.setTransform(1,0,0,1,0,0);fx.clearRect(0,0,W,H);
+    P.forEach(p=>{const s=SPR[p.s],c=Math.cos(p.rot),sn=Math.sin(p.rot),k=.4+.6*Math.abs(Math.cos(p.flip));fx.setTransform(c,sn,-sn*k,c*k,p.x,p.y);fx.drawImage(s,-s.w/2,-s.w/2,s.w,s.w)});
+    fx.setTransform(1,0,0,1,0,0);fx.globalCompositeOperation='destination-in';fx.drawImage(mask,0,0,W,H);fx.globalCompositeOperation='source-over'}
   let last=0;
-  function fall(t){if(!vis||document.hidden){raf=0;return}const dt=Math.min(3,last?(t-last)/16.7:1);last=t;
+  function fall(t){if(!vis||document.hidden){raf=0;return}if(last&&t-last<32){raf=requestAnimationFrame(fall);return}const dt=Math.min(3,last?(t-last)/16.7:1);last=t;
     P.forEach(p=>{p.y+=p.vy*dt;p.sw+=p.sp*dt;p.x+=Math.sin(p.sw)*.6*dt-.15*dt;p.rot+=p.vr*dt;p.flip+=.03*dt;if(p.y>H+20||p.x<-30)Object.assign(p,spawn(false))});
     draw(true);raf=requestAnimationFrame(fall)}
   const wake=()=>{if(done&&!reduce&&vis&&!document.hidden&&!raf){last=0;raf=requestAnimationFrame(fall)}};
@@ -731,11 +742,13 @@ precision mediump float;uniform vec2 R;uniform float T;uniform vec2 M;
   const baseImg=face.querySelector('.base');baseImg.classList.remove('on');
   const base=layer(baseImg);base.classList.add('on');
   const layers=[base];
-  // load alts after the page is idle, and only use one once it is fully decoded
-  addEventListener('load',()=>setTimeout(()=>ALTS.forEach(f=>{
-    const im=new Image();im.alt='';im.src='img/'+f+'.webp';
-    im.decode().then(()=>layers.push(layer(im))).catch(()=>{});
-  }),300));
+  // two alts load after the page is idle so the first swap is instant; the rest load one by one, only once
+  // someone actually plays with the photo. Each is used only once fully decoded.
+  const queue=ALTS.slice();let loading=0;
+  function fetchAlt(n){while(n-->0&&queue.length){loading++;const im=new Image();im.alt='';im.src='img/'+queue.shift()+'.webp';
+    im.decode().then(()=>layers.push(layer(im))).catch(()=>{}).finally(()=>{loading--;if(more&&!loading)fetchAlt(1)})}}
+  let more=false;const wantMore=()=>{if(more)return;more=true;if(!loading)fetchAlt(1)};
+  addEventListener('load',()=>setTimeout(()=>fetchAlt(2),300));
 
   let cur=base,z=1,bag=[],busy=false,pending=null;
   function nextAlt(){
@@ -778,6 +791,7 @@ precision mediump float;uniform vec2 R;uniform float T;uniform vec2 M;
   }
   // hover zone is the person, not the empty corners of the image box
   const zone=document.createElement('div');zone.className='zone';face.appendChild(zone);
+  zone.addEventListener('pointerenter',wantMore);zone.addEventListener('pointerdown',wantMore);
   function side(e){const b=face.getBoundingClientRect();return e.clientX<b.left+b.width/2?1:-1}
   if(fine){
     zone.addEventListener('mouseenter',e=>{px=e.clientX;lastDir=0;travel=0;last=performance.now();wipeTo(nextAlt(),side(e));document.getElementById('c').classList.add('hide')});
