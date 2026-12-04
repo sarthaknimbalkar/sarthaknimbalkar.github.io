@@ -24,6 +24,6 @@ jobs:
       - run: |
           git config user.name "stats-bot"
           git config user.email "stats-bot@users.noreply.github.com"
-          git add data/stats.json
+          git add data/stats.json index.html
           git diff --cached --quiet || git commit -m "Refresh homepage stats"
           git push

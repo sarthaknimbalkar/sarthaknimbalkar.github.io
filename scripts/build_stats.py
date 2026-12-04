@@ -115,6 +115,26 @@ def main(path):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, separators=(",", ":"))
     print(f"{total} contributions, {data['repos']} repos, {len(data['log'])} log entries -> {path}")
+    bake_html(data)
+
+
+def bake_html(data, page="index.html"):
+    """Write the numbers into the HTML too, so crawlers, link previews and no-JS visitors see them."""
+    import re
+    try:
+        with open(page, encoding="utf-8") as f:
+            html = f.read()
+    except OSError:
+        return
+    for key in ("contributions_last_year", "repos"):
+        n = data[key]
+        shown = f"{n:,}" if n >= 10000 else str(n)
+        html = re.sub(r'data-count="\d+" data-stat="%s">[^<]*<' % key,
+                      f'data-count="{n}" data-stat="{key}">{shown}<', html)
+    html = re.sub(r'<span id="log-total">[^<]*<',
+                  f'<span id="log-total">{data["contributions_last_year"]:,}<', html)
+    with open(page, "w", encoding="utf-8", newline="\n") as f:
+        f.write(html)
 
 
 if __name__ == "__main__":
